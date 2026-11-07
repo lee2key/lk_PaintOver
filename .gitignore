@@ -1,0 +1,4 @@
+dist/
+*.pdb
+tests/*.exe
+tests/*.png
