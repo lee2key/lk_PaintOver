@@ -25,6 +25,9 @@ to reopen settings. Settings and the drawing overlay do not occupy the taskbar.
 - **Mouse wheel** changes the next brush stroke's width (1–128 pixels), with a circle showing its size. No buttons or modifier keys are needed.
 - **RMB + wheel** resizes the eraser circle immediately (4–256 pixels).
   Scroll up to enlarge, down to shrink. Sizes last for the current session.
+- Enable **Start With Windows** in settings to launch in the tray when you sign in.
+  This applies to your Windows account and uses the current executable location;
+  if you move the app, enable it again from the new location.
 - Use **Exit** in the tray menu to close the app.
 - Double-click the tray icon to open settings when interacting with other apps.
 

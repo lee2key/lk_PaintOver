@@ -15,7 +15,7 @@ namespace PaintOver
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             using (Mutex instance = new Mutex(true, @"Local\PaintOver.Desktop", out first))
             {
@@ -24,10 +24,46 @@ namespace PaintOver
                 catch (EntryPointNotFoundException) { Native.SetProcessDPIAware(); }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new Controller());
+                Application.Run(new Controller(Array.IndexOf(args, "--startup") >= 0));
             }
         }
         private static bool first;
+    }
+
+    internal static class WindowsStartup
+    {
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string ValueName = "PaintOver";
+        internal static string Command { get { return "\"" + Application.ExecutablePath + "\" --startup"; } }
+        public static bool Enabled
+        {
+            get
+            {
+                try
+                {
+                    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
+                        return key != null && string.Equals(key.GetValue(ValueName) as string, Command, StringComparison.OrdinalIgnoreCase);
+                }
+                catch (System.Security.SecurityException) { return false; }
+                catch (UnauthorizedAccessException) { return false; }
+                catch (IOException) { return false; }
+            }
+        }
+        public static string SetEnabled(bool enabled)
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (enabled) key.SetValue(ValueName, Command, Microsoft.Win32.RegistryValueKind.String);
+                    else key.DeleteValue(ValueName, false);
+                }
+                return null;
+            }
+            catch (System.Security.SecurityException) { return "Could not change Windows startup settings."; }
+            catch (UnauthorizedAccessException) { return "Could not change Windows startup settings."; }
+            catch (IOException) { return "Could not change Windows startup settings."; }
+        }
     }
 
     internal sealed class Preferences
@@ -90,9 +126,10 @@ namespace PaintOver
         private SettingsWindow settings;
         private bool active;
         private bool settingsOpen;
+        private bool trayMenuOpen;
         private bool disposed;
 
-        public Controller()
+        public Controller(bool startInTray = false)
         {
             hotkeys = new HotkeyWindow();
             bool shortcutUnavailable = !hotkeys.Register(preferences.StartKey);
@@ -103,19 +140,43 @@ namespace PaintOver
             escape.StartShortcut = preferences.StartKey;
             escape.ColorRequested += delegate(int number, bool marker) { if (overlay != null) overlay.SelectColor(number, marker); };
             feedback = new DrawingFeedback();
-            ContextMenuStrip menu = new ContextMenuStrip();
-            menu.Items.Add("Start / Stop drawing (" + Shortcut.Display(preferences.StartKey) + ")", null, delegate { ToggleDrawing(); });
-            menu.Items.Add("Settings", null, delegate { ShowSettings(); });
-            menu.Items.Add("Exit", null, delegate { ExitThread(); });
             appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             string initialTooltip = "Paint Over | " + Shortcut.Display(preferences.StartKey) + ": Start / Stop drawing";
-            tray = new NotifyIcon { Icon = appIcon, Text = initialTooltip.Length > 63 ? initialTooltip.Substring(0, 63) : initialTooltip, ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Icon = appIcon, Text = initialTooltip.Length > 63 ? initialTooltip.Substring(0, 63) : initialTooltip, Visible = true };
             tray.DoubleClick += delegate { ShowSettings(); };
+            tray.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowTrayMenu(); };
             timer = new System.Windows.Forms.Timer { Interval = 10 };
             timer.Tick += delegate { UpdateInput(); }; timer.Start();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
-            ShowSettings();
+            if (!startInTray || shortcutUnavailable) ShowSettings();
             if (shortcutUnavailable) settings.ShowError("Shortcut unavailable. Choose another key combination.");
+        }
+        private void ShowTrayMenu()
+        {
+            if (trayMenuOpen) return;
+            IntPtr menu = Native.CreatePopupMenu();
+            if (menu == IntPtr.Zero) return;
+            int selected = 0;
+            trayMenuOpen = true; UpdateInput();
+            try
+            {
+                Native.AppendMenu(menu, 0, new UIntPtr(1), "Settings");
+                Native.AppendMenu(menu, 0, new UIntPtr(2), "Start / Stop\t" + Shortcut.Display(preferences.StartKey));
+                Native.AppendMenu(menu, 0x800, UIntPtr.Zero, null);
+                Native.AppendMenu(menu, 0, new UIntPtr(3), "Exit");
+                Point position = System.Windows.Forms.Cursor.Position;
+                Native.SetForegroundWindow(hotkeys.Handle);
+                selected = Native.TrackPopupMenu(menu, 0x100 | 0x2, position.X, position.Y, 0, hotkeys.Handle, IntPtr.Zero);
+            }
+            finally
+            {
+                Native.DestroyMenu(menu);
+                Native.PostMessage(hotkeys.Handle, 0, IntPtr.Zero, IntPtr.Zero);
+                trayMenuOpen = false; UpdateInput();
+            }
+            if (selected == 1) ShowSettings();
+            else if (selected == 2) ToggleDrawing();
+            else if (selected == 3) ExitThread();
         }
         private void ToggleDrawing()
         {
@@ -148,9 +209,9 @@ namespace PaintOver
         }
         private void UpdateInput()
         {
-            if (escape != null) escape.Enabled = active && !settingsOpen;
+            if (escape != null) escape.Enabled = active && !settingsOpen && !trayMenuOpen;
             if (overlay == null || overlay.IsDisposed) return;
-            overlay.SetDrawingEnabled(active && !settingsOpen);
+            overlay.SetDrawingEnabled(active && !settingsOpen && !trayMenuOpen);
         }
         private void ShowSettings()
         {
@@ -172,7 +233,6 @@ namespace PaintOver
             preferences.SoundEnabled = proposed.SoundEnabled;
             escape.StartShortcut = preferences.StartKey;
             string shortcut = Shortcut.Display(preferences.StartKey);
-            tray.ContextMenuStrip.Items[0].Text = "Start / Stop drawing (" + shortcut + ")";
             string tooltip = "Paint Over | " + shortcut + ": Start / Stop drawing";
             tray.Text = tooltip.Length > 63 ? tooltip.Substring(0, 63) : tooltip;
             UpdateInput();
@@ -197,7 +257,7 @@ namespace PaintOver
                 if (timer != null) timer.Dispose();
                 if (escape != null) escape.Dispose();
                 if (feedback != null) feedback.Dispose();
-                if (tray != null) { tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); }
+                if (tray != null) { tray.Visible = false; tray.Dispose(); }
                 if (appIcon != null) appIcon.Dispose();
                 if (overlay != null) overlay.Dispose();
                 if (settings != null) settings.Dispose();
@@ -412,8 +472,9 @@ namespace PaintOver
     internal sealed class SettingsWindow : Form
     {
         private readonly Dictionary<Control, Rectangle> logicalBounds = new Dictionary<Control, Rectangle>();
-        private ThemeCard mouseGroup;
-        private Label mouseHint, status;
+        private ThemeCard mouseGroup, drawingGroup;
+        private Panel mouseHint;
+        private Label status;
         private ShortcutButton shortcutInput;
         private readonly ToolTip shortcutTip = new ToolTip();
         private Font layoutFont;
@@ -433,13 +494,16 @@ namespace PaintOver
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen; TopMost = true;
             BackColor = Theme.Background; ForeColor = Theme.Text;
-            ThemeCard shortcuts = new ThemeCard { Bounds = new Rectangle(12, 12, 366, 116), Text = "Drawing Settings" };
-            ThemeCard controls = new ThemeCard { Bounds = new Rectangle(12, 140, 366, 106), Text = "Shortcuts" };
-            Label instructions = new Label { Text = "Start / Stop", Bounds = new Rectangle(16, 42, 104, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.Text };
-            shortcutInput = new ShortcutButton { SelectedKey = preferences.StartKey, Bounds = new Rectangle(132, 42, 218, 28) };
+            ThemeCard shortcuts = new ThemeCard { Bounds = new Rectangle(12, 12, 366, 152), Text = "Drawing Settings" };
+            ThemeCard controls = new ThemeCard { Bounds = new Rectangle(12, 176, 366, 106), Text = "Shortcuts" };
+            Label instructions = new Label { Text = "Start / Stop", Bounds = new Rectangle(12, 44, 104, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.Text };
+            shortcutInput = new ShortcutButton { SelectedKey = preferences.StartKey, Bounds = new Rectangle(128, 44, 226, 28) };
             shortcutTip.SetToolTip(shortcutInput, "Click, Then Press A Key Or Combination Such As Ctrl + F8.");
-            CheckBox sound = new ThemeCheckBox { Text = "Sound Feedback", Checked = preferences.SoundEnabled, Bounds = new Rectangle(132, 78, 218, 26) };
-            Label hint = new Label { Text = "LMB: Draw\nRMB: Erase\nMMB: Clear\n\nScroll Wheel: Brush Size\nRMB + Scroll Wheel: Eraser Size\n\n1, 2, 3...: Change Color\nShift + 1, 2, 3...: Half-Opacity Marker\n\nEsc: Stop Drawing", Bounds = new Rectangle(16, 40, 334, 162), ForeColor = Theme.Text };
+            CheckBox sound = new ThemeCheckBox { Text = "Sound Feedback", Checked = preferences.SoundEnabled, Bounds = new Rectangle(128, 84, 226, 26) };
+            CheckBox startup = new ThemeCheckBox { Text = "Start With Windows", Checked = WindowsStartup.Enabled, Bounds = new Rectangle(128, 122, 226, 26) };
+            Panel hint = new Panel { Bounds = new Rectangle(12, 44, 342, 162) };
+            foreach (string line in new[] { "LMB: Draw", "RMB: Erase", "MMB: Clear", "", "Scroll Wheel: Brush Size", "RMB + Scroll Wheel: Eraser Size", "", "1, 2, 3...: Change Color", "Shift + 1, 2, 3...: Half-Opacity Marker", "", "Esc: Stop Drawing" })
+                hint.Controls.Add(new Label { Text = line, ForeColor = Theme.Text, Margin = Padding.Empty, UseCompatibleTextRendering = false });
             Label saveStatus = new Label { Bounds = new Rectangle(12, 390, 366, 44), ForeColor = Theme.Error, Visible = false };
             bool restoring = false;
             Action save = delegate
@@ -460,10 +524,21 @@ namespace PaintOver
             };
             shortcutInput.ShortcutChanged += delegate { save(); };
             sound.CheckedChanged += delegate { save(); };
-            shortcuts.Controls.AddRange(new Control[] { instructions, shortcutInput, sound });
+            startup.CheckedChanged += delegate
+            {
+                if (restoring) return;
+                string error = WindowsStartup.SetEnabled(startup.Checked);
+                if (error != null)
+                {
+                    restoring = true; startup.Checked = WindowsStartup.Enabled; restoring = false;
+                    ShowError(error);
+                }
+                else { status.Text = ""; status.Visible = false; ApplyDpiLayout(LayoutDpi); }
+            };
+            shortcuts.Controls.AddRange(new Control[] { instructions, shortcutInput, sound, startup });
             controls.Controls.Add(hint);
             Controls.AddRange(new Control[] { shortcuts, controls, saveStatus });
-            mouseGroup = controls; mouseHint = hint; status = saveStatus;
+            drawingGroup = shortcuts; mouseGroup = controls; mouseHint = hint; status = saveStatus;
             RememberBounds(this);
             ready = true;
             ResumeLayout(false);
@@ -507,7 +582,24 @@ namespace PaintOver
                     Rectangle r = entry.Value;
                     entry.Key.Bounds = new Rectangle(px(r.X), px(r.Y), px(r.Width), px(r.Height));
                 }
-                mouseHint.Height = Math.Max(mouseHint.GetPreferredSize(new Size(mouseHint.Width, 0)).Height, mouseHint.Font.Height * mouseHint.Text.Split('\n').Length) + px(4);
+                int rowTop = drawingGroup.ContentTop;
+                // Header, rows, cards and their content share a 12-DIP spacing.
+                drawingGroup.Controls[0].Top = shortcutInput.Top = rowTop;
+                rowTop = shortcutInput.Bottom + px(12);
+                drawingGroup.Controls[2].Top = rowTop;
+                drawingGroup.Controls[3].Top = drawingGroup.Controls[2].Bottom + px(12);
+                drawingGroup.Height = drawingGroup.Controls[3].Bottom + px(12);
+                mouseGroup.Top = drawingGroup.Bottom + px(12);
+                mouseHint.Top = mouseGroup.ContentTop;
+                int hintTop = 0;
+                foreach (Control line in mouseHint.Controls)
+                {
+                    if (line.Text.Length == 0) { line.Visible = false; continue; }
+                    line.SetBounds(0, hintTop, mouseHint.Width, 1);
+                    line.Height = line.GetPreferredSize(new Size(line.Width, 0)).Height;
+                    hintTop = line.Bottom + px(12);
+                }
+                mouseHint.Height = hintTop - px(12);
                 mouseGroup.Height = mouseHint.Bottom + px(12);
                 status.Top = mouseGroup.Bottom + px(12);
                 status.Height = status.GetPreferredSize(new Size(status.Width, 0)).Height;
@@ -773,6 +865,11 @@ namespace PaintOver
 
     internal static class Native
     {
+        [DllImport("user32.dll")] public static extern IntPtr CreatePopupMenu();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool AppendMenu(IntPtr menu, uint flags, UIntPtr id, string text);
+        [DllImport("user32.dll")] public static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr owner, IntPtr rect);
+        [DllImport("user32.dll")] public static extern bool DestroyMenu(IntPtr menu);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);

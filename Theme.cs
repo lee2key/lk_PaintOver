@@ -30,6 +30,7 @@ namespace PaintOver
     }
     internal sealed class ThemeCard : Panel
     {
+        internal int ContentTop { get { return (int)Math.Round(24 * Theme.Scale(this)) + Font.Height; } }
         public ThemeCard() { DoubleBuffered = true; BackColor = Theme.Surface; ForeColor = Theme.Text; }
         protected override void OnPaintBackground(PaintEventArgs e)
         {
@@ -41,7 +42,7 @@ namespace PaintOver
             base.OnPaint(e);
             float s = Theme.Scale(this);
             using (Font font = new Font("Segoe UI Semibold", Font.Size, FontStyle.Regular, Font.Unit))
-                TextRenderer.DrawText(e.Graphics, Text, font, new Rectangle((int)(16 * s), (int)(11 * s), Width - (int)(32 * s), Math.Max((int)(28 * s), font.Height + 6)), Theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                TextRenderer.DrawText(e.Graphics, Text, font, new Rectangle((int)Math.Round(12 * s), (int)Math.Round(12 * s), Width - (int)Math.Round(24 * s), Font.Height), Theme.Text, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
     }
     internal class ThemeButton : Button
@@ -117,7 +118,7 @@ namespace PaintOver
             float s = Theme.Scale(this), size = 15 * s, top = (Height - size) / 2;
             Theme.Box(e.Graphics, new RectangleF(.5f, top, size, size), 4 * s, Checked ? Theme.Accent : Theme.Field, Focused ? Theme.Focus : Checked ? Theme.Accent : Theme.Field);
             if (Checked) using (Pen pen = new Pen(Theme.Text, 1.6f * s)) e.Graphics.DrawLines(pen, new PointF[] { new PointF(3 * s, top + 8 * s), new PointF(6 * s, top + 11 * s), new PointF(12 * s, top + 4 * s) });
-            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle((int)(23 * s), 0, Width - (int)(23 * s), Height), Enabled ? Theme.Text : Theme.Disabled, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle((int)(27 * s), 0, Width - (int)(27 * s), Height), Enabled ? Theme.Text : Theme.Disabled, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         }
     }
 }
