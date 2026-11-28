@@ -48,6 +48,7 @@ namespace PaintOver
     internal class ThemeButton : Button
     {
         public bool Primary { get; set; }
+        public bool ShowSaveIcon { get; set; }
         private bool hover, pressed;
         public ThemeButton() { FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true); }
         protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -61,6 +62,26 @@ namespace PaintOver
             e.Graphics.Clear(Parent.BackColor);
             Color fill = pressed ? Theme.Pressed : hover ? (Primary ? Theme.PrimaryHover : Theme.Hover) : Primary ? Theme.Accent : Theme.Button;
             Theme.Box(e.Graphics, new RectangleF(.5f, .5f, Width - 1, Height - 1), 4 * Theme.Scale(this), fill, Focused ? Theme.Focus : fill);
+            if (ShowSaveIcon)
+            {
+                float scale = Theme.Scale(this);
+                int iconWidth = (int)Math.Round(14 * scale);
+                int gap = (int)Math.Round(7 * scale);
+                int textWidth = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                int left = (Width - iconWidth - gap - textWidth) / 2;
+                GraphicsState state = e.Graphics.Save();
+                e.Graphics.TranslateTransform(left, (Height - iconWidth) / 2f);
+                e.Graphics.ScaleTransform(scale, scale);
+                using (var pen = new Pen(Theme.Text, 1.4f) { LineJoin = LineJoin.Round })
+                {
+                    e.Graphics.DrawPolygon(pen, new[] { new PointF(2.1f, 1.4f), new PointF(10.5f, 1.4f), new PointF(12.6f, 3.5f), new PointF(12.6f, 12.6f), new PointF(2.1f, 12.6f) });
+                    e.Graphics.DrawLines(pen, new[] { new PointF(4.9f, 1.4f), new PointF(4.9f, 5.32f), new PointF(9.52f, 5.32f), new PointF(9.52f, 1.4f) });
+                    e.Graphics.DrawLines(pen, new[] { new PointF(4.62f, 12.6f), new PointF(4.62f, 8.4f), new PointF(10.08f, 8.4f), new PointF(10.08f, 12.6f) });
+                }
+                e.Graphics.Restore(state);
+                TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(left + iconWidth + gap, 0, textWidth, Height), Theme.Text, TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+                return;
+            }
             TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Enabled ? Theme.Text : Theme.Disabled, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
         }
     }
@@ -86,7 +107,7 @@ namespace PaintOver
     }
     internal sealed class ShortcutButton : ThemeButton
     {
-        private Keys selectedKey = Keys.F8;
+        private Keys selectedKey = Preferences.DefaultStartKey;
         public bool Capturing { get; private set; }
         public event Action ShortcutChanged;
         public Keys SelectedKey { get { return selectedKey; } set { selectedKey = value; Text = Shortcut.Display(value); } }

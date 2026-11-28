@@ -19,7 +19,7 @@ namespace PaintOver
         {
             using (Mutex instance = new Mutex(true, @"Local\PaintOver.Desktop", out first))
             {
-                if (!first) { MessageBox.Show("Paint Over is already running. Look for its tray icon.", "Paint Over"); return; }
+                if (!first) { MessageBox.Show("lk_PaintOver is already running. Look for its tray icon.", "lk_PaintOver"); return; }
                 try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); }
                 catch (EntryPointNotFoundException) { Native.SetProcessDPIAware(); }
                 Application.EnableVisualStyles();
@@ -33,7 +33,8 @@ namespace PaintOver
     internal static class WindowsStartup
     {
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ValueName = "PaintOver";
+        private const string ValueName = "lk_PaintOver";
+        private const string LegacyValueName = "PaintOver";
         internal static string Command { get { return "\"" + Application.ExecutablePath + "\" --startup"; } }
         public static bool Enabled
         {
@@ -42,12 +43,16 @@ namespace PaintOver
                 try
                 {
                     using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey))
-                        return key != null && string.Equals(key.GetValue(ValueName) as string, Command, StringComparison.OrdinalIgnoreCase);
+                        return key != null && (MatchesCommand(key, ValueName) || MatchesCommand(key, LegacyValueName));
                 }
                 catch (System.Security.SecurityException) { return false; }
                 catch (UnauthorizedAccessException) { return false; }
                 catch (IOException) { return false; }
             }
+        }
+        private static bool MatchesCommand(Microsoft.Win32.RegistryKey key, string name)
+        {
+            return string.Equals(key.GetValue(name) as string, Command, StringComparison.OrdinalIgnoreCase);
         }
         public static string SetEnabled(bool enabled)
         {
@@ -56,7 +61,8 @@ namespace PaintOver
                 using (var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
                 {
                     if (enabled) key.SetValue(ValueName, Command, Microsoft.Win32.RegistryValueKind.String);
-                    else key.DeleteValue(ValueName, false);
+                    else if (MatchesCommand(key, ValueName)) key.DeleteValue(ValueName, false);
+                    if (MatchesCommand(key, LegacyValueName)) key.DeleteValue(LegacyValueName, false);
                 }
                 return null;
             }
@@ -68,7 +74,8 @@ namespace PaintOver
 
     internal sealed class Preferences
     {
-        public Keys StartKey = Keys.F8;
+        internal const Keys DefaultStartKey = Keys.Control | Keys.F9;
+        public Keys StartKey = DefaultStartKey;
         public bool SoundEnabled = true;
         private static string PathName { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.xml"); } }
         public static Preferences Load() { return Load(PathName); }
@@ -141,7 +148,7 @@ namespace PaintOver
             escape.ColorRequested += delegate(int number, bool marker) { if (overlay != null) overlay.SelectColor(number, marker); };
             feedback = new DrawingFeedback();
             appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            string initialTooltip = "Paint Over | " + Shortcut.Display(preferences.StartKey) + ": Start / Stop drawing";
+            string initialTooltip = "lk_PaintOver | " + Shortcut.Display(preferences.StartKey) + ": Start / Stop drawing";
             tray = new NotifyIcon { Icon = appIcon, Text = initialTooltip.Length > 63 ? initialTooltip.Substring(0, 63) : initialTooltip, Visible = true };
             tray.DoubleClick += delegate { ShowSettings(); };
             tray.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowTrayMenu(); };
@@ -225,15 +232,28 @@ namespace PaintOver
             }
             settings.Show(); settings.Activate();
         }
-        private string SaveSettings(Preferences proposed)
+        private string SaveSettings(Preferences proposed, bool startWithWindows)
         {
             string error;
-            if (!hotkeys.TryApply(proposed.StartKey, proposed.Save, out error)) return error;
+            string startupError = null;
+            if (!hotkeys.TryApply(proposed.StartKey, delegate
+            {
+                bool previousStartup = WindowsStartup.Enabled;
+                if (previousStartup != startWithWindows)
+                {
+                    startupError = WindowsStartup.SetEnabled(startWithWindows);
+                    if (startupError != null) return false;
+                }
+                if (proposed.Save()) return true;
+                if (previousStartup != startWithWindows)
+                    startupError = WindowsStartup.SetEnabled(previousStartup);
+                return false;
+            }, out error)) return startupError ?? error;
             preferences.StartKey = proposed.StartKey;
             preferences.SoundEnabled = proposed.SoundEnabled;
             escape.StartShortcut = preferences.StartKey;
             string shortcut = Shortcut.Display(preferences.StartKey);
-            string tooltip = "Paint Over | " + shortcut + ": Start / Stop drawing";
+            string tooltip = "lk_PaintOver | " + shortcut + ": Start / Stop drawing";
             tray.Text = tooltip.Length > 63 ? tooltip.Substring(0, 63) : tooltip;
             UpdateInput();
             return null;
@@ -363,7 +383,7 @@ namespace PaintOver
 
     internal sealed class DrawingNotice : Form
     {
-        internal const string MessageText = "Paint Over: press Esc to cancel";
+        internal const string MessageText = "lk_PaintOver: press Esc to cancel";
         private readonly System.Windows.Forms.Timer timeout = new System.Windows.Forms.Timer { Interval = 3000 };
         private Font noticeFont;
         private int padding;
@@ -422,7 +442,7 @@ namespace PaintOver
         private bool swallowing;
         private readonly HashSet<int> swallowedColors = new HashSet<int>();
         public bool Enabled;
-        public Keys StartShortcut = Keys.F8;
+        public Keys StartShortcut = Preferences.DefaultStartKey;
         public event Action StopRequested;
         public event Action<int, bool> ColorRequested;
         public EscapeStopper()
@@ -480,7 +500,8 @@ namespace PaintOver
         private Font layoutFont;
         private bool ready, arranging;
         public int LayoutDpi { get; private set; }
-        public Func<Preferences, string> SaveRequested;
+        public Func<Preferences, bool, string> SaveRequested;
+        private ThemeButton saveButton;
         public bool CapturingShortcut { get { return shortcutInput != null && shortcutInput.Capturing; } }
         public void AcceptShortcut(Keys key) { shortcutInput.Accept(key); }
         public SettingsWindow(Preferences preferences)
@@ -488,7 +509,7 @@ namespace PaintOver
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.None;
             LayoutDpi = 96;
-            Text = "Paint Over"; Font = new Font("Segoe UI", 11);
+            Text = "lk_PaintOver"; Font = new Font("Segoe UI", 11);
             ShowInTaskbar = false;
             ClientSize = new Size(390, 390);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
@@ -496,48 +517,26 @@ namespace PaintOver
             BackColor = Theme.Background; ForeColor = Theme.Text;
             ThemeCard shortcuts = new ThemeCard { Bounds = new Rectangle(12, 12, 366, 152), Text = "Drawing Settings" };
             ThemeCard controls = new ThemeCard { Bounds = new Rectangle(12, 176, 366, 106), Text = "Shortcuts" };
-            Label instructions = new Label { Text = "Start / Stop", Bounds = new Rectangle(12, 44, 104, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.Text };
+            Label instructions = new Label { Text = "Start Painting", Bounds = new Rectangle(12, 44, 104, 28), TextAlign = ContentAlignment.MiddleRight, ForeColor = Theme.Text };
             shortcutInput = new ShortcutButton { SelectedKey = preferences.StartKey, Bounds = new Rectangle(128, 44, 226, 28) };
-            shortcutTip.SetToolTip(shortcutInput, "Click, Then Press A Key Or Combination Such As Ctrl + F8.");
+            shortcutTip.SetToolTip(shortcutInput, "Click, Then Press A Key Or Combination Such As Ctrl + F9.");
             CheckBox sound = new ThemeCheckBox { Text = "Sound Feedback", Checked = preferences.SoundEnabled, Bounds = new Rectangle(128, 84, 226, 26) };
             CheckBox startup = new ThemeCheckBox { Text = "Start With Windows", Checked = WindowsStartup.Enabled, Bounds = new Rectangle(128, 122, 226, 26) };
             Panel hint = new Panel { Bounds = new Rectangle(12, 44, 342, 162) };
             foreach (string line in new[] { "LMB: Draw", "RMB: Erase", "MMB: Clear", "", "Scroll Wheel: Brush Size", "RMB + Scroll Wheel: Eraser Size", "", "1, 2, 3...: Change Color", "Shift + 1, 2, 3...: Half-Opacity Marker", "", "Esc: Stop Drawing" })
                 hint.Controls.Add(new Label { Text = line, ForeColor = Theme.Text, Margin = Padding.Empty, UseCompatibleTextRendering = false });
             Label saveStatus = new Label { Bounds = new Rectangle(12, 390, 366, 44), ForeColor = Theme.Error, Visible = false };
-            bool restoring = false;
-            Action save = delegate
+            saveButton = new ThemeButton { Text = "Save", Primary = true, ShowSaveIcon = true, Bounds = new Rectangle(282, 0, 96, 28) };
+            saveButton.Click += delegate
             {
-                if (restoring) return;
                 Preferences proposed = new Preferences { StartKey = shortcutInput.SelectedKey, SoundEnabled = sound.Checked };
-                string error = SaveRequested == null ? (proposed.Save() ? null : "Could not save settings. Move the app to a writable folder.") : SaveRequested(proposed);
-                if (error != null)
-                {
-                    restoring = true;
-                    shortcutInput.SelectedKey = preferences.StartKey;
-                    sound.Checked = preferences.SoundEnabled;
-                    restoring = false;
-                    saveStatus.Text = error; saveStatus.Visible = true;
-                    ApplyDpiLayout(LayoutDpi);
-                }
-                else { preferences.StartKey = proposed.StartKey; preferences.SoundEnabled = proposed.SoundEnabled; saveStatus.Text = ""; saveStatus.Visible = false; ApplyDpiLayout(LayoutDpi); }
-            };
-            shortcutInput.ShortcutChanged += delegate { save(); };
-            sound.CheckedChanged += delegate { save(); };
-            startup.CheckedChanged += delegate
-            {
-                if (restoring) return;
-                string error = WindowsStartup.SetEnabled(startup.Checked);
-                if (error != null)
-                {
-                    restoring = true; startup.Checked = WindowsStartup.Enabled; restoring = false;
-                    ShowError(error);
-                }
-                else { status.Text = ""; status.Visible = false; ApplyDpiLayout(LayoutDpi); }
+                string error = SaveRequested(proposed, startup.Checked);
+                if (error != null) ShowError(error);
+                else Close();
             };
             shortcuts.Controls.AddRange(new Control[] { instructions, shortcutInput, sound, startup });
             controls.Controls.Add(hint);
-            Controls.AddRange(new Control[] { shortcuts, controls, saveStatus });
+            Controls.AddRange(new Control[] { shortcuts, controls, saveStatus, saveButton });
             drawingGroup = shortcuts; mouseGroup = controls; mouseHint = hint; status = saveStatus;
             RememberBounds(this);
             ready = true;
@@ -603,7 +602,8 @@ namespace PaintOver
                 mouseGroup.Height = mouseHint.Bottom + px(12);
                 status.Top = mouseGroup.Bottom + px(12);
                 status.Height = status.GetPreferredSize(new Size(status.Width, 0)).Height;
-                int height = status.Top + (status.Visible ? status.Height + px(12) : 0);
+                saveButton.Top = status.Top + (status.Visible ? status.Height + px(12) : 0);
+                int height = saveButton.Bottom + px(12);
                 ClientSize = new Size(px(390), height);
                 AutoScrollMinSize = ClientSize;
                 Invalidate(true);
@@ -670,7 +670,7 @@ namespace PaintOver
 
         public Overlay()
         {
-            Text = "Paint Over - Drawing";
+            Text = "lk_PaintOver - Drawing";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
             StartPosition = FormStartPosition.Manual; Bounds = SystemInformation.VirtualScreen;

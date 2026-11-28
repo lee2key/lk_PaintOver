@@ -32,7 +32,7 @@ namespace PaintOver
             try
             {
                 System.IO.File.WriteAllText(settingsPath, "<!-- no root -->");
-                Check(Preferences.Load(settingsPath).StartKey == Keys.F8, "Rootless settings did not fall back");
+                Check(Preferences.Load(settingsPath).StartKey == (Keys.Control | Keys.F9), "Rootless settings did not fall back");
                 Preferences testPreferences = new Preferences { StartKey = Keys.F9, SoundEnabled = false };
                 Check(testPreferences.Save(settingsPath), "Atomic settings save failed");
                 Check(Preferences.Load(settingsPath).StartKey == Keys.F9 && !Preferences.Load(settingsPath).SoundEnabled, "Settings did not round trip");
@@ -72,14 +72,16 @@ namespace PaintOver
             using (SettingsWindow settings = new SettingsWindow(new Preferences()))
             {
                 bool soundSaved = false;
-                settings.SaveRequested = delegate(Preferences p) { soundSaved = !p.SoundEnabled; return null; };
+                settings.SaveRequested = delegate(Preferences p, bool startup) { soundSaved = !p.SoundEnabled; return null; };
                 foreach (Control group in settings.Controls)
                     foreach (Control control in group.Controls)
                         if (control.Text == "Sound Feedback") ((CheckBox)control).Checked = false;
-                Check(soundSaved, "Sound checkbox did not save automatically");
+                Check(!soundSaved, "Sound setting saved before clicking Save");
+                ClickSave(settings);
+                Check(soundSaved, "Save did not apply the sound setting");
             }
             Console.WriteLine("PASS: quiet valid sound, sound setting, three-second notice, focus preservation, early dismissal");
-            Check(new Preferences().StartKey == Keys.F8, "Default start shortcut changed");
+            Check(new Preferences().StartKey == (Keys.Control | Keys.F9), "Default start shortcut changed");
             Check(Shortcut.IsValid(Keys.Control | Keys.F9) && !Shortcut.IsValid(Keys.ControlKey), "Shortcut validation failed");
             Keys first = Keys.Control | Keys.Alt | Keys.Shift | Keys.F23;
             Keys second = Keys.Control | Keys.Alt | Keys.Shift | Keys.F24;
@@ -103,20 +105,16 @@ namespace PaintOver
             }
             using (SettingsWindow settings = new SettingsWindow(new Preferences()))
             {
-                settings.SaveRequested = delegate(Preferences p) { return "Test: cannot save"; };
-                foreach (Control control in settings.Controls)
-                    Check(!(control is Button), "Footer button remains");
+                settings.SaveRequested = delegate(Preferences p, bool startup) { return "Test: cannot save"; };
                 settings.AcceptShortcut(Keys.F9);
+                ClickSave(settings);
                 Check(!settings.IsDisposed, "Save failure closed settings");
-                bool oldKeyKept = false;
-                foreach (Control group in settings.Controls) foreach (Control control in group.Controls)
-                    if (control is ShortcutButton) oldKeyKept = ((ShortcutButton)control).SelectedKey == Keys.F8;
-                Check(oldKeyKept, "Failed shortcut change was not reverted");
                 bool saved = false;
-                settings.SaveRequested = delegate(Preferences p) { saved = p.StartKey == Keys.F10; return null; };
+                settings.SaveRequested = delegate(Preferences p, bool startup) { saved = p.StartKey == Keys.F10; return null; };
                 settings.AcceptShortcut(Keys.F10);
-                Check(saved && !settings.IsDisposed, "Automatic saving failed or closed settings");
-                Check(settings.ClientSize.Height == settings.Controls[1].Bottom + 12, "Unused footer space remains");
+                Check(!saved, "Shortcut saved before clicking Save");
+                ClickSave(settings);
+                Check(saved && settings.IsDisposed, "Saving did not apply the settings and close the window");
             }
             using (EscapeStopper escape = new EscapeStopper())
             {
@@ -157,7 +155,7 @@ namespace PaintOver
                 Check(!escape.ProcessKey((int)Keys.A, false), "Unrelated key was intercepted");
             }
             Check(!Shortcut.IsValid(Keys.Escape), "Escape must be reserved for stop only");
-            Console.WriteLine("PASS: automatic saving, no footer, shortcut conflicts/rollback, Escape isolation/repeats/release");
+            Console.WriteLine("PASS: explicit save, shortcut conflicts/rollback, Escape isolation/repeats/release");
             using (SettingsWindow settings = new SettingsWindow(new Preferences()))
             {
                 Size baseline = Size.Empty;
@@ -305,6 +303,22 @@ namespace PaintOver
             Benchmark();
         }
         private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+        private static void ClickSave(SettingsWindow settings)
+        {
+            if (!settings.Visible)
+            {
+                settings.StartPosition = FormStartPosition.Manual;
+                settings.Location = new Point(-10000, -10000);
+                settings.Show();
+            }
+            foreach (Control control in settings.Controls)
+                if (control is Button && control.Text == "Save")
+                {
+                    ((Button)control).PerformClick();
+                    return;
+                }
+            throw new Exception("Save button missing");
+        }
         private static void CheckSettingsBounds(Control parent)
         {
             foreach (Control child in parent.Controls)

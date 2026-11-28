@@ -12,7 +12,14 @@ foreach ($size in $sizes) {
     $red = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(71, 114, 179), 4)
     $white.StartCap = $white.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
     $red.StartCap = $red.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $g.FillEllipse($background, 1, 1, 62, 62)
+    $tile = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $tile.AddArc(0, 0, 14, 14, 180, 90)
+    $tile.AddArc(50, 0, 14, 14, 270, 90)
+    $tile.AddArc(50, 50, 14, 14, 0, 90)
+    $tile.AddArc(0, 50, 14, 14, 90, 90)
+    $tile.CloseFigure()
+    $g.FillPath($background, $tile)
+    $tile.Dispose()
     $g.DrawBezier($red, 14, 44, 22, 27, 25, 53, 40, 39)
     $g.DrawLine($white, 31, 31, 47, 15)
     $g.DrawLine($red, 28, 34, 30, 32)

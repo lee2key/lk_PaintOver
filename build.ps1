@@ -1,4 +1,4 @@
-param([string]$OutputName = 'PaintOver.exe')
+param([string]$OutputName = 'lk_PaintOver.exe')
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) {

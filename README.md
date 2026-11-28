@@ -1,16 +1,16 @@
-# Paint Over
+# lk_PaintOver
 
-A small, portable Windows screen-drawing tool. Run `dist\PaintOver.exe`.
-The app opens its settings window and runs in the system tray. Press F8 to begin, or double-click its icon
+A small, portable Windows screen-drawing tool. Run `dist\lk_PaintOver.exe`.
+The app opens its settings window and runs in the system tray. Press Ctrl+F9 to begin, or double-click its icon
 to reopen settings. Settings and the drawing overlay do not occupy the taskbar.
 
-- **F8** starts drawing. Press it again to clear every line and exit drawing mode.
+- **Ctrl+F9** starts drawing. Press it again to clear every line and exit drawing mode.
 - **Esc** stops and clears drawing without quitting. During drawing, its keydown,
   repeats, and keyup are consumed so the foreground app does not receive them.
   Outside drawing mode, Escape works normally in other apps.
 - Starting and stopping drawing play subtle ascending/descending sounds. Toggle
   **Sound Feedback** in settings to enable or disable them (enabled by default).
-- Starting drawing shows “Paint Over: press Esc to cancel” for
+- Starting drawing shows “lk_PaintOver: press Esc to cancel” for
   three seconds at the top-left of the monitor containing the pointer. The notice
   does not take focus or block mouse input, and stopping dismisses it immediately.
 - **Left mouse button** draws red freehand lines (initially 4 pixels).
@@ -32,11 +32,9 @@ to reopen settings. Settings and the drawing overlay do not occupy the taskbar.
 - Double-click the tray icon to open settings when interacting with other apps.
 
 The overlay receives mouse input while drawing mode is active. The settings
-window temporarily allows app interaction. Changes save automatically; close
-settings with the window's close button.
-Open settings from the tray icon. Click the **Start / Stop** shortcut field and
-press a key or a combination with Ctrl, Alt, or Shift to replace F8. The shortcut
-changes immediately when accepted. Conflicts leave the previous shortcut and settings intact.
+window temporarily allows app interaction. Click **Save** to apply changes and close settings.
+Open settings from the tray icon. Click the **Start Painting** shortcut field and
+press a key or a combination with Ctrl, Alt, or Shift to replace Ctrl+F9. The shortcut changes when you click **Save**. Conflicts leave the previous shortcut and settings intact.
 Escape is reserved for stopping drawing and cannot be assigned as the start key.
 
 Settings are saved beside the executable in `settings.xml`. Move the executable
@@ -46,7 +44,7 @@ packages are required on Windows 10/11 with .NET Framework 4.8.
 The overlay spans all monitors. Changing the display layout clears existing
 drawings and rebuilds the overlay. Windows secure desktops and exclusive
 fullscreen applications may cover the overlay. Your chosen start/stop shortcut is reserved globally
-while Paint Over runs. Only one instance runs at a time.
+while lk_PaintOver runs. Only one instance runs at a time.
 
 ## Build
 
@@ -64,3 +62,8 @@ Run `powershell -ExecutionPolicy Bypass -File .\tests\run.ps1` for rendering
 regressions, GDI resource cleanup checks, and a 4K small-region benchmark against
 the original full-bitmap rendering path. Benchmark timings measure rendering
 work on a hidden window, not end-to-end input latency or visible frame rate.
+
+To build the per-user Windows installer with Inno Setup, run
+`powershell -ExecutionPolicy Bypass -File .\build-installer.ps1`.
+The installer is written to `dist\lk_PaintOver-Setup.exe`. Pass `-Version`
+to set the installer version or `-InnoCompiler` to specify the path to ISCC.exe.
