@@ -17,14 +17,39 @@ namespace PaintOver
         public static float Scale(Control c) { SettingsWindow settings = c.FindForm() as SettingsWindow; return (settings == null ? c.DeviceDpi : settings.LayoutDpi) / 96f; }
         public static void Box(Graphics g, RectangleF rect, float radius, Color fill, Color border)
         {
-            using (GraphicsPath path = new GraphicsPath())
+            if (rect.Width <= 0 || rect.Height <= 0) return;
+            GraphicsState state = g.Save();
+            try
             {
-                float d = Math.Min(radius * 2, Math.Min(rect.Width, rect.Height));
-                path.AddArc(rect.Left, rect.Top, d, d, 180, 90); path.AddArc(rect.Right - d, rect.Top, d, d, 270, 90);
-                path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90); path.AddArc(rect.Left, rect.Bottom - d, d, d, 90, 90); path.CloseFigure();
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (Brush brush = new SolidBrush(fill)) g.FillPath(brush, path);
-                using (Pen pen = new Pen(border)) g.DrawPath(pen, path);
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                FillRounded(g, rect, radius, border);
+                if (fill == border) return;
+
+                // Inset the fill instead of centering a stroke on the edge.
+                rect.Inflate(-1, -1);
+                FillRounded(g, rect, radius - 1, fill);
+            }
+            finally { g.Restore(state); }
+        }
+
+        private static void FillRounded(Graphics g, RectangleF rect, float radius, Color color)
+        {
+            if (rect.Width <= 0 || rect.Height <= 0) return;
+            float diameter = Math.Min(radius * 2, Math.Min(rect.Width, rect.Height));
+            using (var brush = new SolidBrush(color))
+            using (var path = new GraphicsPath())
+            {
+                if (diameter <= 0) path.AddRectangle(rect);
+                else
+                {
+                    path.AddArc(rect.Left, rect.Top, diameter, diameter, 180, 90);
+                    path.AddArc(rect.Right - diameter, rect.Top, diameter, diameter, 270, 90);
+                    path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0, 90);
+                    path.AddArc(rect.Left, rect.Bottom - diameter, diameter, diameter, 90, 90);
+                    path.CloseFigure();
+                }
+                g.FillPath(brush, path);
             }
         }
     }
@@ -35,7 +60,7 @@ namespace PaintOver
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             e.Graphics.Clear(Parent == null ? Theme.Background : Parent.BackColor);
-            Theme.Box(e.Graphics, new RectangleF(.5f, .5f, Width - 1, Height - 1), 9 * Theme.Scale(this), Theme.Surface, Theme.Border);
+            Theme.Box(e.Graphics, new RectangleF(0, 0, Width, Height), 9 * Theme.Scale(this), Theme.Surface, Theme.Border);
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -61,7 +86,7 @@ namespace PaintOver
         {
             e.Graphics.Clear(Parent.BackColor);
             Color fill = pressed ? Theme.Pressed : hover ? (Primary ? Theme.PrimaryHover : Theme.Hover) : Primary ? Theme.Accent : Theme.Button;
-            Theme.Box(e.Graphics, new RectangleF(.5f, .5f, Width - 1, Height - 1), 4 * Theme.Scale(this), fill, Focused ? Theme.Focus : fill);
+            Theme.Box(e.Graphics, new RectangleF(0, 0, Width, Height), 4 * Theme.Scale(this), fill, Focused ? Theme.Focus : fill);
             if (ShowSaveIcon)
             {
                 float scale = Theme.Scale(this);
@@ -70,6 +95,7 @@ namespace PaintOver
                 int textWidth = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
                 int left = (Width - iconWidth - gap - textWidth) / 2;
                 GraphicsState state = e.Graphics.Save();
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.TranslateTransform(left, (Height - iconWidth) / 2f);
                 e.Graphics.ScaleTransform(scale, scale);
                 using (var pen = new Pen(Theme.Text, 1.4f) { LineJoin = LineJoin.Round })
@@ -137,7 +163,7 @@ namespace PaintOver
         {
             e.Graphics.Clear(Parent.BackColor);
             float s = Theme.Scale(this), size = 15 * s, top = (Height - size) / 2;
-            Theme.Box(e.Graphics, new RectangleF(.5f, top, size, size), 4 * s, Checked ? Theme.Accent : Theme.Field, Focused ? Theme.Focus : Checked ? Theme.Accent : Theme.Field);
+            Theme.Box(e.Graphics, new RectangleF(0, top, size, size), 4 * s, Checked ? Theme.Accent : Theme.Field, Focused ? Theme.Focus : Checked ? Theme.Accent : Theme.Field);
             if (Checked) using (Pen pen = new Pen(Theme.Text, 1.6f * s)) e.Graphics.DrawLines(pen, new PointF[] { new PointF(3 * s, top + 8 * s), new PointF(6 * s, top + 11 * s), new PointF(12 * s, top + 4 * s) });
             TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle((int)(27 * s), 0, Width - (int)(27 * s), Height), Enabled ? Theme.Text : Theme.Disabled, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
         }

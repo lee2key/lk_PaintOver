@@ -55,9 +55,10 @@ namespace PaintOver
             Check(BitConverter.ToInt32(tone, 24) == 22050 && BitConverter.ToInt16(tone, 34) == 16, "Invalid sound format");
             using (var stream = new System.IO.MemoryStream(tone))
             using (var player = new System.Media.SoundPlayer(stream)) player.Load();
+            Check((tone.Length - 44) / 2 == 9261, "Feedback should last 420 ms");
             int peak = 0;
             for (int i = 44; i < tone.Length; i += 2) peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(tone, i)));
-            Check(peak > 0 && peak <= 3277, "Sound feedback is silent or too loud");
+            Check(peak >= 8192 && peak <= 10486, "Sound feedback is silent or too loud");
             using (DrawingNotice notice = new DrawingNotice())
             {
                 IntPtr focused = Native.GetForegroundWindow();
@@ -80,7 +81,7 @@ namespace PaintOver
                 ClickSave(settings);
                 Check(soundSaved, "Save did not apply the sound setting");
             }
-            Console.WriteLine("PASS: quiet valid sound, sound setting, three-second notice, focus preservation, early dismissal");
+            Console.WriteLine("PASS: valid feedback tones, sound setting, three-second notice, focus preservation, early dismissal");
             Check(new Preferences().StartKey == (Keys.Control | Keys.F9), "Default start shortcut changed");
             Check(Shortcut.IsValid(Keys.Control | Keys.F9) && !Shortcut.IsValid(Keys.ControlKey), "Shortcut validation failed");
             Keys first = Keys.Control | Keys.Alt | Keys.Shift | Keys.F23;

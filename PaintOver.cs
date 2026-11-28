@@ -354,7 +354,8 @@ namespace PaintOver
         }
         internal static byte[] CreateTone(double from, double to)
         {
-            const int rate = 22050, count = 2425; // 110 ms; quiet, tapered ends.
+            const int rate = 22050, noteLength = 4410, pauseLength = 441;
+            const int count = noteLength * 2 + pauseLength; // Two 200 ms notes, with a 20 ms pause.
             using (MemoryStream stream = new MemoryStream())
             using (BinaryWriter writer = new BinaryWriter(stream))
             {
@@ -363,13 +364,21 @@ namespace PaintOver
                 writer.Write((short)1); writer.Write((short)1); writer.Write(rate); writer.Write(rate * 2);
                 writer.Write((short)2); writer.Write((short)16);
                 writer.Write(System.Text.Encoding.ASCII.GetBytes("data")); writer.Write(count * 2);
-                double phase = 0;
                 for (int i = 0; i < count; i++)
                 {
-                    double t = i / (double)(count - 1);
-                    phase += 2 * Math.PI * (from + (to - from) * t) / rate;
-                    double envelope = Math.Sin(Math.PI * t);
-                    writer.Write((short)(Math.Sin(phase) * envelope * envelope * 32767 * .10));
+                    bool secondNote = i >= noteLength + pauseLength;
+                    int sample = secondNote ? i - noteLength - pauseLength : i;
+                    if (sample >= noteLength)
+                    {
+                        writer.Write((short)0);
+                        continue;
+                    }
+                    double seconds = (double)sample / rate;
+                    double phase = 2 * Math.PI * (secondNote ? to : from) * seconds;
+                    double attack = Math.Min(1, seconds / .015);
+                    double release = Math.Min(1, (noteLength - 1 - sample) / (rate * .07));
+                    double wave = Math.Sin(phase) * .85 + Math.Sin(phase * 2) * .15;
+                    writer.Write((short)(wave * attack * release * short.MaxValue * .32));
                 }
                 return stream.ToArray();
             }
