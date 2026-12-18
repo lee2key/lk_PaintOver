@@ -24,9 +24,18 @@ namespace PaintOver
                 stroke.Begin(new Point(20, 30)); stroke.Add(new Point(100, 30)); stroke.Finish();
                 surface.Graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
                 Check((GetPixel(dc, 50, 30) & 255) > 100, "Marker did not reach the actual screen bitmap");
+                CheckHitArea(surface.Bitmap, "marker");
                 stroke.Cancel(); surface.Graphics.Clear(Color.FromArgb(1, 0, 0, 0));
                 surface.Graphics.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
                 Check(GetPixel(dc, 50, 30) == 0, "Clear did not reach actual screen bitmap after marker");
+                using (StrokeEraser eraser = new StrokeEraser(surface.Graphics, delegate(Rectangle r) { }))
+                {
+                    eraser.Erase(new Point(17, 15), new Point(139, 62));
+                    eraser.Erase(new Point(75, 35), new Point(75, 35));
+                }
+                surface.Graphics.Flush(FlushIntention.Sync);
+                CheckHitArea(surface.Bitmap, "erase");
+                Check(surface.Graphics.SmoothingMode == SmoothingMode.AntiAlias, "Eraser disabled brush smoothing");
             }
             string settingsPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "paintover-test-" + Guid.NewGuid().ToString("N") + ".xml");
             try
@@ -218,6 +227,8 @@ namespace PaintOver
             using (Overlay overlay = new Overlay())
             {
                 overlay.SetDrawingEnabled(true);
+                typeof(Control).GetMethod("RecreateHandle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(overlay, null);
+                Check((Native.GetWindowLong(overlay.Handle, -20) & 0x20) == 0, "Recreated drawing window passes clicks through");
                 var mouseDown = typeof(Overlay).GetMethod("OnMouseDown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 var resize = typeof(Overlay).GetMethod("ResizeTool", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
@@ -331,6 +342,13 @@ namespace PaintOver
                     Check(child.Height >= child.Font.Height, "DPI control clips text: " + child.Text);
                 CheckSettingsBounds(child);
             }
+        }
+        private static void CheckHitArea(Bitmap bitmap, string operation)
+        {
+            for (int y = 0; y < bitmap.Height; y++)
+                for (int x = 0; x < bitmap.Width; x++)
+                    if (bitmap.GetPixel(x, y).A == 0)
+                        throw new Exception("Click-through pixel after " + operation + " at " + x + "," + y);
         }
         private static void Benchmark()
         {
