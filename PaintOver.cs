@@ -148,8 +148,7 @@ namespace PaintOver
             escape.ColorRequested += delegate(int number, bool marker) { if (overlay != null) overlay.SelectColor(number, marker); };
             feedback = new DrawingFeedback();
             appIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            string initialTooltip = "lk_PaintOver | " + Shortcut.Display(preferences.StartKey) + ": Start / Stop drawing";
-            tray = new NotifyIcon { Icon = appIcon, Text = initialTooltip.Length > 63 ? initialTooltip.Substring(0, 63) : initialTooltip, Visible = true };
+            tray = new NotifyIcon { Icon = appIcon, Text = "lk_PaintOver", Visible = true };
             tray.DoubleClick += delegate { ShowSettings(); };
             tray.MouseUp += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Right) ShowTrayMenu(); };
             timer = new System.Windows.Forms.Timer { Interval = 10 };
@@ -252,9 +251,6 @@ namespace PaintOver
             preferences.StartKey = proposed.StartKey;
             preferences.SoundEnabled = proposed.SoundEnabled;
             escape.StartShortcut = preferences.StartKey;
-            string shortcut = Shortcut.Display(preferences.StartKey);
-            string tooltip = "lk_PaintOver | " + shortcut + ": Start / Stop drawing";
-            tray.Text = tooltip.Length > 63 ? tooltip.Substring(0, 63) : tooltip;
             UpdateInput();
             return null;
         }
@@ -705,7 +701,22 @@ namespace PaintOver
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         {
-            get { CreateParams p = base.CreateParams; p.ExStyle |= 0x80000 | 0x08000000 | 0x20; return p; }
+            get
+            {
+                CreateParams p = base.CreateParams;
+                p.ExStyle |= 0x80000 | 0x08000000;
+                if (!inputEnabled) p.ExStyle |= 0x20;
+                return p;
+            }
+        }
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (inputEnabled && surface != null)
+            {
+                dirty = new Rectangle(Point.Empty, surface.Size);
+                Present();
+            }
         }
         protected override void OnShown(EventArgs e) { base.OnShown(e); ClearDrawing(); }
         public void ClearDrawing()

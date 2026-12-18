@@ -1,33 +1,36 @@
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName PresentationCore,WindowsBase
+[xml]$logo = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lk_PaintOver_logo.svg') -Raw
+$rect = $logo.svg.g.rect
+$path = $logo.svg.g.path
+$tile = [System.Windows.Media.RectangleGeometry]::new([System.Windows.Rect]::new(0,0,500,500),[double]$rect.rx,[double]$rect.rx)
+$background = [System.Windows.Media.BrushConverter]::new().ConvertFromString($rect.fill)
+$stroke = [System.Windows.Media.BrushConverter]::new().ConvertFromString($path.stroke)
+$pen = [System.Windows.Media.Pen]::new($stroke,[double]$path.'stroke-width')
+$pen.StartLineCap = $pen.EndLineCap = [System.Windows.Media.PenLineCap]::Round
+$pen.LineJoin = [System.Windows.Media.PenLineJoin]::Round
+$line = [System.Windows.Media.Geometry]::Parse($path.d)
 $sizes = @(16, 24, 32, 48, 64, 128, 256)
 $images = @()
 foreach ($size in $sizes) {
-    $bitmap = [System.Drawing.Bitmap]::new($size, $size)
-    $g = [System.Drawing.Graphics]::FromImage($bitmap)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.ScaleTransform($size / 64.0, $size / 64.0)
-    $background = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(46, 46, 46))
-    $white = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(224, 224, 224), 5)
-    $red = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(71, 114, 179), 4)
-    $white.StartCap = $white.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $red.StartCap = $red.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $tile = [System.Drawing.Drawing2D.GraphicsPath]::new()
-    $tile.AddArc(0, 0, 14, 14, 180, 90)
-    $tile.AddArc(50, 0, 14, 14, 270, 90)
-    $tile.AddArc(50, 50, 14, 14, 0, 90)
-    $tile.AddArc(0, 50, 14, 14, 90, 90)
-    $tile.CloseFigure()
-    $g.FillPath($background, $tile)
-    $tile.Dispose()
-    $g.DrawBezier($red, 14, 44, 22, 27, 25, 53, 40, 39)
-    $g.DrawLine($white, 31, 31, 47, 15)
-    $g.DrawLine($red, 28, 34, 30, 32)
+    $visual = [System.Windows.Media.DrawingVisual]::new()
+    $drawing = $visual.RenderOpen()
+    try {
+        $scale = $size / 500.0
+        $drawing.PushTransform([System.Windows.Media.ScaleTransform]::new($scale,$scale))
+        $drawing.DrawGeometry($background,$null,$tile)
+        $drawing.PushClip($tile)
+        $drawing.DrawGeometry($null,$pen,$line)
+    } finally { $drawing.Close() }
+    $bitmap = [System.Windows.Media.Imaging.RenderTargetBitmap]::new($size,$size,96,96,[System.Windows.Media.PixelFormats]::Pbgra32)
+    $bitmap.Render($visual)
+    $encoder = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+    $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
     $stream = [System.IO.MemoryStream]::new()
-    $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
-    $images += ,$stream.ToArray()
-    $stream.Dispose(); $g.Dispose(); $bitmap.Dispose()
-    $background.Dispose(); $white.Dispose(); $red.Dispose()
+    try {
+        $encoder.Save($stream)
+        $images += ,$stream.ToArray()
+    } finally { $stream.Dispose() }
 }
 $file = [System.IO.File]::Create((Join-Path $PSScriptRoot 'PaintOver.ico'))
 $writer = [System.IO.BinaryWriter]::new($file)

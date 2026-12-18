@@ -80,13 +80,17 @@ namespace PaintOver
         public void Erase(Point from, Point to)
         {
             CompositingMode mode = graphics.CompositingMode;
+            SmoothingMode smoothing = graphics.SmoothingMode;
             try
             {
+                // GDI+ rounds alpha 1 to 0 at antialiased SourceCopy edges,
+                // creating holes in the layered window's mouse hit area.
+                graphics.SmoothingMode = SmoothingMode.None;
                 graphics.CompositingMode = CompositingMode.SourceCopy;
                 if (from == to) graphics.FillEllipse(brush, to.X - Size / 2f, to.Y - Size / 2f, Size, Size);
                 else graphics.DrawLine(pen, from, to);
             }
-            finally { graphics.CompositingMode = mode; }
+            finally { graphics.CompositingMode = mode; graphics.SmoothingMode = smoothing; }
             int pad = Size / 2 + 2;
             invalidate(Rectangle.FromLTRB(Math.Min(from.X, to.X) - pad, Math.Min(from.Y, to.Y) - pad,
                 Math.Max(from.X, to.X) + pad, Math.Max(from.Y, to.Y) + pad));
